@@ -30,7 +30,6 @@ final class SharedStore {
         return decoded
     }
 
-    @discardableResult
     func save(_ appData: AppData) -> Bool {
         do {
             let encoder = JSONEncoder()
@@ -44,7 +43,6 @@ final class SharedStore {
         }
     }
 
-    @discardableResult
     func captureClipboard(_ text: String) -> AppData? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, text.utf8.count <= Self.maximumClipboardBytes else { return nil }

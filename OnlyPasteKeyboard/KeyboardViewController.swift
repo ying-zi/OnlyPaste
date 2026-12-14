@@ -56,7 +56,6 @@ final class KeyboardViewController: UIInputViewController {
         buildUI()
         appData = SharedStore.shared.load()
         refreshUI()
-        registerLifecycleObservers()
     }
 
     override func viewDidLayoutSubviews() {
@@ -76,43 +75,6 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         captureCurrentClipboard()
-        DispatchQueue.main.async { [weak self] in
-            self?.forceKeyboardRedraw()
-        }
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    private func registerLifecycleObservers() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(refreshDisplayAfterScreenshot),
-            name: UIApplication.userDidTakeScreenshotNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(refreshDisplayAfterScreenshot),
-            name: UIApplication.didBecomeActiveNotification,
-            object: nil
-        )
-    }
-
-    @objc private func refreshDisplayAfterScreenshot() {
-        refreshUI()
-        forceKeyboardRedraw()
-    }
-
-    private func forceKeyboardRedraw() {
-        guard let rootView = viewIfLoaded, rootView.window != nil else { return }
-        rootView.setNeedsLayout()
-        rootView.layoutIfNeeded()
-        rootView.alpha = 0.99
-        DispatchQueue.main.async {
-            rootView.alpha = 1.0
-        }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {

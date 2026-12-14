@@ -1,6 +1,6 @@
 name: 构建 IPA 并发布 Release
 
-# 打 v* 标签（如 v2.0.5）时：
+# 打 v* 标签（如 v1.5.0）时：
 #   在 macOS runner 上编译 OnlyPaste（主 App + 键盘扩展），
 #   导出【未签名】IPA 并发布到 Release。
 #
@@ -21,9 +21,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release 标签（如 v2.0.5）'
+        description: 'Release 标签（如 v1.5.0）'
         required: true
-        default: 'v2.0.5'
+        default: 'v1.5.0'
 
 permissions:
   contents: write

@@ -13,7 +13,7 @@ on:
 jobs:
   build:
     name: xcodebuild 编译验证
-    runs-on: macos-latest   # 自带 Xcode 15+，支持 iOS 17 SDK
+    runs-on: macos-latest
 
     steps:
       - name: 检出代码
