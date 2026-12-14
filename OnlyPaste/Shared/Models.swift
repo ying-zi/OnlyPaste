@@ -95,7 +95,37 @@ struct AppData: Codable {
     var folders: [ClipFolder] = []
     var stockPools: [StockPool] = []
     var history: [HistoryItem] = []
+    /// 长期收藏的条目，不受 history 的 200 条上限影响
+    var favorites: [HistoryItem] = []
     var deletedItems: [ClipItem] = []
+
+    enum CodingKeys: String, CodingKey {
+        case folders, stockPools, history, favorites, deletedItems
+    }
+
+    init(
+        folders: [ClipFolder] = [],
+        stockPools: [StockPool] = [],
+        history: [HistoryItem] = [],
+        favorites: [HistoryItem] = [],
+        deletedItems: [ClipItem] = []
+    ) {
+        self.folders = folders
+        self.stockPools = stockPools
+        self.history = history
+        self.favorites = favorites
+        self.deletedItems = deletedItems
+    }
+
+    /// 兼容旧版本 appdata.json：缺少 favorites 字段时补默认值，避免升级后历史被清空
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        folders = try c.decodeIfPresent([ClipFolder].self, forKey: .folders) ?? []
+        stockPools = try c.decodeIfPresent([StockPool].self, forKey: .stockPools) ?? []
+        history = try c.decodeIfPresent([HistoryItem].self, forKey: .history) ?? []
+        favorites = try c.decodeIfPresent([HistoryItem].self, forKey: .favorites) ?? []
+        deletedItems = try c.decodeIfPresent([ClipItem].self, forKey: .deletedItems) ?? []
+    }
 
     static var `default`: AppData {
         AppData(

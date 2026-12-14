@@ -17,7 +17,15 @@ final class KeyboardViewController: UIInputViewController {
     private var tableView: UITableView!
     private var emptyLabel: UILabel!
     private var lockButton: UIButton!
+    private var favoriteButton: UIButton!
     private var newlineButton: UIButton!
+    /// false = 最近剪贴板历史，true = 收藏夹
+    private var showingFavorites = false
+
+    /// 当前列表数据源
+    private var displayedItems: [HistoryItem] {
+        showingFavorites ? appData.favorites : appData.history
+    }
 
     // 触感反馈生成器
     private let clickFeedback = UIImpactFeedbackGenerator(style: .light)
@@ -130,6 +138,13 @@ final class KeyboardViewController: UIInputViewController {
         styleKey(lockButton)
         lockButton.addTarget(self, action: #selector(toggleLockKeyboard), for: .touchUpInside)
 
+        favoriteButton = UIButton(type: .system)
+        favoriteButton.translatesAutoresizingMaskIntoConstraints = false
+        favoriteButton.setImage(UIImage(systemName: "star"), for: .normal)
+        favoriteButton.tintColor = .label
+        styleKey(favoriteButton)
+        favoriteButton.addTarget(self, action: #selector(toggleFavoritesView), for: .touchUpInside)
+
         newlineButton = UIButton(type: .system)
         newlineButton.translatesAutoresizingMaskIntoConstraints = false
         newlineButton.setTitle("换行", for: .normal)
@@ -139,6 +154,7 @@ final class KeyboardViewController: UIInputViewController {
         newlineButton.addTarget(self, action: #selector(insertNewline), for: .touchUpInside)
 
         view.addSubview(lockButton)
+        view.addSubview(favoriteButton)
         view.addSubview(newlineButton)
 
         tableView = UITableView(frame: .zero, style: .plain)
@@ -173,6 +189,11 @@ final class KeyboardViewController: UIInputViewController {
             lockButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
             lockButton.widthAnchor.constraint(equalToConstant: 50),
             lockButton.heightAnchor.constraint(equalToConstant: 38),
+
+            favoriteButton.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
+            favoriteButton.leadingAnchor.constraint(equalTo: lockButton.trailingAnchor, constant: 8),
+            favoriteButton.widthAnchor.constraint(equalToConstant: 50),
+            favoriteButton.heightAnchor.constraint(equalToConstant: 38),
 
             tableView.topAnchor.constraint(equalTo: newlineButton.bottomAnchor, constant: 8),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
@@ -231,6 +252,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func refreshUI() {
         updateLockButton()
+        updateFavoriteButton()
         updateEmptyState()
         tableView.reloadData()
     }
@@ -242,6 +264,23 @@ final class KeyboardViewController: UIInputViewController {
         lockButton.setImage(lockIcon(), for: .normal)
         lockButton.accessibilityLabel = "锁定键盘"
         lockButton.accessibilityValue = locked ? "已锁定" : "未锁定"
+    }
+
+    private func updateFavoriteButton() {
+        favoriteButton.tintColor = showingFavorites ? .systemYellow : .label
+        favoriteButton.backgroundColor = keyboardKeyColor
+        favoriteButton.setImage(
+            UIImage(systemName: showingFavorites ? "star.fill" : "star"),
+            for: .normal
+        )
+        favoriteButton.accessibilityLabel = "收藏夹"
+        favoriteButton.accessibilityValue = showingFavorites ? "收藏夹" : "全部历史"
+    }
+
+    @objc private func toggleFavoritesView() {
+        playClickFeedback()
+        showingFavorites.toggle()
+        refreshUI()
     }
 
     private func lockIcon() -> UIImage {
@@ -261,10 +300,12 @@ final class KeyboardViewController: UIInputViewController {
     private func updateEmptyState() {
         if !hasFullAccess {
             emptyLabel.text = "开启「允许完全访问」后\n键盘才能读取当前剪贴板。"
+        } else if showingFavorites {
+            emptyLabel.text = "收藏夹为空。\n在「全部历史」中左滑某条\n点星标即可长期收藏。"
         } else {
             emptyLabel.text = "剪贴板列表为空。\n复制一段文字后切回此键盘\n内容将会自动收录。"
         }
-        emptyLabel.isHidden = !appData.history.isEmpty
+        emptyLabel.isHidden = !displayedItems.isEmpty
     }
 
     @objc private func toggleLockKeyboard() {
@@ -298,31 +339,57 @@ final class KeyboardViewController: UIInputViewController {
         tableView.reloadData()
         updateEmptyState()
     }
+
+    /// 把一条历史加入收藏夹（按内容去重），收藏不随历史上限被清除
+    private func favoriteHistoryItem(id: UUID) {
+        var data = SharedStore.shared.load()
+        guard let item = data.history.first(where: { $0.id == id }),
+              !data.favorites.contains(where: { $0.content == item.content }) else { return }
+        data.favorites.insert(
+            HistoryItem(id: item.id, content: item.content, createdAt: item.createdAt),
+            at: 0
+        )
+        guard SharedStore.shared.save(data) else { return }
+        appData = data
+        tableView.reloadData()
+    }
+
+    /// 从收藏夹移除，不影响历史记录
+    private func unfavoriteItem(id: UUID) {
+        var data = SharedStore.shared.load()
+        guard let index = data.favorites.firstIndex(where: { $0.id == id }) else { return }
+        data.favorites.remove(at: index)
+        guard SharedStore.shared.save(data) else { return }
+        appData = data
+        tableView.reloadData()
+        updateEmptyState()
+    }
 }
 
 extension KeyboardViewController: UITableViewDataSource, UITableViewDelegate {
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        appData.history.count
+        displayedItems.count
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: cellID, for: indexPath)
         var content = cell.defaultContentConfiguration()
-        guard appData.history.indices.contains(indexPath.row) else {
+        guard displayedItems.indices.contains(indexPath.row) else {
             content.text = nil
             cell.contentConfiguration = content
             return cell
         }
-        let item = appData.history[indexPath.row]
+        let item = displayedItems[indexPath.row]
         content.text = item.content
         content.textProperties.font = .systemFont(ofSize: 17)
         content.textProperties.numberOfLines = 1
         content.textProperties.lineBreakMode = .byTruncatingTail
+        let favorited = !showingFavorites && appData.favorites.contains(where: { $0.content == item.content })
         content.image = UIImage(
-            systemName: "doc.on.clipboard",
+            systemName: favorited ? "star.fill" : "doc.on.clipboard",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 17)
         )
-        content.imageProperties.tintColor = .secondaryLabel
+        content.imageProperties.tintColor = favorited ? .systemYellow : .secondaryLabel
         cell.contentConfiguration = content
         cell.backgroundColor = keyboardKeyColor
         cell.selectionStyle = .default
@@ -331,22 +398,49 @@ extension KeyboardViewController: UITableViewDataSource, UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard appData.history.indices.contains(indexPath.row) else { return }
+        guard displayedItems.indices.contains(indexPath.row) else { return }
         playClickFeedback()
-        let item = appData.history[indexPath.row]
-        insert(item)
+        insert(displayedItems[indexPath.row])
     }
 
-    // 系统原生滑动：左滑时删除区从右侧随内容一起展开，滑到底触发删除。
+    // 系统原生滑动：左滑时操作区从右侧随内容一起展开，滑到底触发第一个动作。
     func tableView(
         _ tableView: UITableView,
         trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath
     ) -> UISwipeActionsConfiguration? {
-        guard appData.history.indices.contains(indexPath.row) else { return nil }
-        let itemID = appData.history[indexPath.row].id
+        guard displayedItems.indices.contains(indexPath.row) else { return nil }
+        let item = displayedItems[indexPath.row]
+
+        if showingFavorites {
+            // 收藏夹里：从收藏夹移除（不动历史记录）
+            let remove = UIContextualAction(style: .destructive, title: nil) { [weak self] _, _, done in
+                self?.playDeleteFeedback()
+                self?.unfavoriteItem(id: item.id)
+                done(true)
+            }
+            remove.backgroundColor = .systemRed
+            remove.image = UIImage(
+                systemName: "trash",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+            )?.withTintColor(.white, renderingMode: .alwaysOriginal)
+            return UISwipeActionsConfiguration(actions: [remove])
+        }
+
+        // 全部历史里：删除历史 + 收藏（按内容去重）
+        let favorite = UIContextualAction(style: .normal, title: nil) { [weak self] _, _, done in
+            self?.playClickFeedback()
+            self?.favoriteHistoryItem(id: item.id)
+            done(true)
+        }
+        favorite.backgroundColor = .systemYellow
+        favorite.image = UIImage(
+            systemName: "star.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+        )?.withTintColor(.white, renderingMode: .alwaysOriginal)
+
         let delete = UIContextualAction(style: .destructive, title: nil) { [weak self] _, _, done in
             self?.playDeleteFeedback()
-            self?.deleteHistoryItem(id: itemID)
+            self?.deleteHistoryItem(id: item.id)
             done(true)
         }
         delete.backgroundColor = .systemRed
@@ -354,7 +448,6 @@ extension KeyboardViewController: UITableViewDataSource, UITableViewDelegate {
             systemName: "trash",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
         )?.withTintColor(.white, renderingMode: .alwaysOriginal)
-        return UISwipeActionsConfiguration(actions: [delete])
+        return UISwipeActionsConfiguration(actions: [delete, favorite])
     }
 }
-
