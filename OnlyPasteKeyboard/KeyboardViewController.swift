@@ -15,6 +15,7 @@ final class KeyboardViewController: UIInputViewController {
     private var keyboardHeightConstraint: NSLayoutConstraint?
     private var tableView: UITableView!
     private var emptyLabel: UILabel!
+    private var toolbarBackground: UIView!
     private var lockButton: UIButton!
     private var favoriteButton: UIButton!
     private var newlineButton: UIButton!
@@ -39,8 +40,8 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
-    /// 键盘底色，贴近系统键盘背景，随深浅模式自动切换。
-    /// 不透明铺满根视图，堵住按钮与列表之间的空隙，防止底层键盘透出。
+    /// 工具栏底色，贴近系统键盘背景，随深浅模式自动切换。
+    /// 只垫在按钮行下方，堵住按钮间隙透出的底层键盘；不铺满根视图以保留系统圆角。
     private var keyboardBackgroundColor: UIColor {
         UIColor { traits in
             if traits.userInterfaceStyle == .dark {
@@ -60,7 +61,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        view.superview?.backgroundColor = keyboardBackgroundColor
+        view.superview?.backgroundColor = .clear
         tableView.layer.borderColor = UIColor.separator.withAlphaComponent(0.45).cgColor
     }
 
@@ -135,8 +136,16 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildUI() {
-        // 不透明底色铺满根视图，避免底层键盘从透明区域透出
-        view.backgroundColor = keyboardBackgroundColor
+        // 根视图保持透明，让系统容器绘制的顶部圆角正常显示。
+        view.backgroundColor = .clear
+
+        // 只在顶部按钮行垫一条不透明背景，堵住按钮间隙透出的底层键盘。
+        // 左右与顶部均留出边距，不覆盖系统圆角区域。
+        toolbarBackground = UIView()
+        toolbarBackground.translatesAutoresizingMaskIntoConstraints = false
+        toolbarBackground.backgroundColor = keyboardBackgroundColor
+        toolbarBackground.layer.cornerRadius = 8
+        view.addSubview(toolbarBackground)
 
         let heightConstraint = view.heightAnchor.constraint(equalToConstant: portraitKeyboardHeight)
         heightConstraint.priority = UILayoutPriority(999)
@@ -192,6 +201,11 @@ final class KeyboardViewController: UIInputViewController {
         view.addSubview(emptyLabel)
 
         NSLayoutConstraint.activate([
+            toolbarBackground.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
+            toolbarBackground.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+            toolbarBackground.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            toolbarBackground.bottomAnchor.constraint(equalTo: tableView.topAnchor, constant: 4),
+
             newlineButton.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
             newlineButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
             newlineButton.widthAnchor.constraint(equalToConstant: 65),
@@ -414,18 +428,7 @@ extension KeyboardViewController: UITableViewDataSource, UITableViewDelegate {
             return UISwipeActionsConfiguration(actions: [remove])
         }
 
-        // 全部历史里：删除历史 + 收藏（按内容去重）
-        let favorite = UIContextualAction(style: .normal, title: nil) { [weak self] _, _, done in
-            self?.playClickFeedback()
-            self?.favoriteHistoryItem(id: item.id)
-            done(true)
-        }
-        favorite.backgroundColor = .systemYellow
-        favorite.image = UIImage(
-            systemName: "star.fill",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
-        )?.withTintColor(.white, renderingMode: .alwaysOriginal)
-
+        // 全部历史里：删除历史；已收藏的条目不再提供收藏按钮（按内容去重）
         let delete = UIContextualAction(style: .destructive, title: nil) { [weak self] _, _, done in
             self?.playDeleteFeedback()
             self?.deleteHistoryItem(id: item.id)
@@ -434,6 +437,23 @@ extension KeyboardViewController: UITableViewDataSource, UITableViewDelegate {
         delete.backgroundColor = .systemRed
         delete.image = UIImage(
             systemName: "trash",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
+        )?.withTintColor(.white, renderingMode: .alwaysOriginal)
+
+        // 已收藏则只留删除，避免无意义的重复收藏
+        let isFavorited = appData.favorites.contains(where: { $0.content == item.content })
+        if isFavorited {
+            return UISwipeActionsConfiguration(actions: [delete])
+        }
+
+        let favorite = UIContextualAction(style: .normal, title: nil) { [weak self] _, _, done in
+            self?.playClickFeedback()
+            self?.favoriteHistoryItem(id: item.id)
+            done(true)
+        }
+        favorite.backgroundColor = .systemYellow
+        favorite.image = UIImage(
+            systemName: "star.fill",
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)
         )?.withTintColor(.white, renderingMode: .alwaysOriginal)
         return UISwipeActionsConfiguration(actions: [delete, favorite])
