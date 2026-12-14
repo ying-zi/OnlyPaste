@@ -39,6 +39,17 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// 键盘底色，贴近系统键盘背景，随深浅模式自动切换。
+    /// 不透明铺满根视图，堵住按钮与列表之间的空隙，防止底层键盘透出。
+    private var keyboardBackgroundColor: UIColor {
+        UIColor { traits in
+            if traits.userInterfaceStyle == .dark {
+                return UIColor(red: 28.0 / 255.0, green: 28.0 / 255.0, blue: 30.0 / 255.0, alpha: 1)
+            }
+            return UIColor(red: 209.0 / 255.0, green: 213.0 / 255.0, blue: 219.0 / 255.0, alpha: 1)
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         buildUI()
@@ -49,7 +60,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        view.superview?.backgroundColor = .clear
+        view.superview?.backgroundColor = keyboardBackgroundColor
         tableView.layer.borderColor = UIColor.separator.withAlphaComponent(0.45).cgColor
     }
 
@@ -124,7 +135,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildUI() {
-        view.backgroundColor = .clear
+        // 不透明底色铺满根视图，避免底层键盘从透明区域透出
+        view.backgroundColor = keyboardBackgroundColor
 
         let heightConstraint = view.heightAnchor.constraint(equalToConstant: portraitKeyboardHeight)
         heightConstraint.priority = UILayoutPriority(999)
