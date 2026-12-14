@@ -1,8 +1,12 @@
 name: 构建 IPA 并发布 Release
 
-# 打 v* 标签（如 v1.5.0）时：
+# 打 v* 标签（如 v1.6.0）时：
 #   在 macOS runner 上编译 OnlyPaste（主 App + 键盘扩展），
 #   导出【未签名】IPA 并发布到 Release。
+#
+# 版本号：从 git tag 自动提取（v1.6.0 → 1.6.0），构建时注入
+#   MARKETING_VERSION（用户可见版本）与 CURRENT_PROJECT_VERSION（构建号），
+#   主 App 与键盘扩展同步；不需要手动改 project.pbxproj。
 #
 # 为什么是未签名：
 #   本 App 带键盘扩展，需要「主 App + 扩展」两个 bundle id；
@@ -21,9 +25,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release 标签（如 v1.5.0）'
+        description: 'Release 标签（如 v1.6.0）'
         required: true
-        default: 'v1.5.0'
+        default: 'v1.6.0'
 
 permissions:
   contents: write
@@ -47,11 +51,22 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: 归档（不签名，保留两个正确 bundle id）
+      - name: 解析发布版本号
+        id: version
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          test -n "$VERSION" || { echo "❌ 版本号解析失败"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "📌 发布版本：$VERSION（tag: $TAG）"
+
+      - name: 归档（不签名，保留两个正确 bundle id，注入版本号）
         run: |
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/OnlyPaste.xcarchive" \
+            MARKETING_VERSION="${{ steps.version.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="${{ steps.version.outputs.version }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             clean archive
 
@@ -63,10 +78,10 @@ jobs:
           test -d "$APP"   || { echo "❌ 找不到主 App"; exit 1; }
           test -d "$APPEX" || { echo "❌ 找不到键盘扩展"; exit 1; }
 
-          echo "=== 产物 bundle id 与键盘扩展元数据自检 ==="
-          python3 - "$APP" <<'PY'
+          echo "=== 产物 bundle id、版本号与键盘扩展元数据自检 ==="
+          python3 - "$APP" "${{ steps.version.outputs.version }}" <<'PY'
           import plistlib, sys
-          app = sys.argv[1]
+          app, expected_version = sys.argv[1], sys.argv[2]
           with open(f"{app}/Info.plist", "rb") as f:
               app_info = plistlib.load(f)
           with open(f"{app}/PlugIns/OnlyPasteKeyboard.appex/Info.plist", "rb") as f:
@@ -84,6 +99,15 @@ jobs:
           assert attributes.get("RequestsOpenAccess") is True, (
               "键盘扩展必须在 NSExtensionAttributes 中设置 RequestsOpenAccess=true"
           )
+          short = app_info.get("CFBundleShortVersionString")
+          build = app_info.get("CFBundleVersion")
+          assert short == expected_version, (
+              f"主 App 版本号 {short} 与 tag 版本 {expected_version} 不一致"
+          )
+          assert ext_info.get("CFBundleShortVersionString") == expected_version, (
+              f"键盘扩展版本号 {ext_info.get('CFBundleShortVersionString')} 与 tag 版本 {expected_version} 不一致"
+          )
+          print(f"  Version: {short} (Build {build})")
           print(f"  App: {parent_id}")
           print(f"  Keyboard extension: {ext_id}")
           print(f"  Extension point: {extension['NSExtensionPointIdentifier']}")

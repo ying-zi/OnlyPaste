@@ -31,8 +31,26 @@ struct ContentView: View {
                         Label("打开系统设置", systemImage: "gearshape")
                     }
                 }
+
+                Section {
+                    HStack {
+                        Spacer()
+                        Text(versionLabel)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                }
             }
         }
+    }
+
+    /// 从 Bundle 读取版本号，随构建自动更新，无需硬编码。
+    private var versionLabel: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "OnlyPaste \(version) (Build \(build))"
     }
 
     private func stepRow(_ n: String, _ text: String) -> some View {
