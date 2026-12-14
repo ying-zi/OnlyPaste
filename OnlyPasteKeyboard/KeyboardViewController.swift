@@ -8,7 +8,6 @@ private final class KeyboardRootView: UIView, UIInputViewAudioFeedback {
 
 final class KeyboardViewController: UIInputViewController {
     private let cellID = "ClipboardHistoryCell"
-    private let migrationKey = "flatClipboardMigrationV1"
     private let portraitKeyboardHeight: CGFloat = 245
     private let landscapeKeyboardHeight: CGFloat = 175
 
@@ -44,7 +43,6 @@ final class KeyboardViewController: UIInputViewController {
         super.viewDidLoad()
         buildUI()
         appData = SharedStore.shared.load()
-        migrateLegacyItemsIfNeeded()
         refreshUI()
         registerLifecycleObservers()
     }
@@ -57,6 +55,8 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // 每次切回键盘都回到「全部历史」，避免停留在收藏夹打断快速粘贴
+        showingFavorites = false
         appData = SharedStore.shared.load()
         refreshUI()
     }
@@ -212,30 +212,6 @@ final class KeyboardViewController: UIInputViewController {
         button.layer.cornerRadius = 7
         button.layer.borderWidth = 0.5
         button.layer.borderColor = UIColor.separator.withAlphaComponent(0.5).cgColor
-    }
-
-    private func migrateLegacyItemsIfNeeded() {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: migrationKey) else { return }
-
-        var data = SharedStore.shared.load()
-        var allItems = data.history
-        let oldItems = data.folders.flatMap(\.items) + data.stockPools.flatMap(\.items)
-        allItems.append(contentsOf: oldItems.map {
-            HistoryItem(id: $0.id, content: $0.content, createdAt: $0.createdAt)
-        })
-
-        var seen = Set<String>()
-        data.history = allItems
-            .sorted { $0.createdAt > $1.createdAt }
-            .filter { seen.insert($0.content).inserted }
-            .prefix(SharedStore.historyLimit)
-            .map { $0 }
-
-        if SharedStore.shared.save(data) {
-            defaults.set(true, forKey: migrationKey)
-            appData = data
-        }
     }
 
     private func captureCurrentClipboard() {

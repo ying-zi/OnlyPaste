@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 
 final class SharedStore {
     static let shared = SharedStore()
@@ -24,10 +23,10 @@ final class SharedStore {
     }
 
     func load() -> AppData {
-        guard let data = try? Data(contentsOf: fileURL) else { return .default }
+        guard let data = try? Data(contentsOf: fileURL) else { return AppData() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let decoded = try? decoder.decode(AppData.self, from: data) else { return .default }
+        guard let decoded = try? decoder.decode(AppData.self, from: data) else { return AppData() }
         return decoded
     }
 
